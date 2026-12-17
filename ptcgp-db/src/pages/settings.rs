@@ -76,6 +76,132 @@ fn set_image_caching(
 }
 
 // ---------------------------------------------------------------------------
+// Offline images
+// ---------------------------------------------------------------------------
+
+/// Formats a byte count for display, e.g. `"1.4 GB"` or `"230 MB"`.
+#[cfg(target_arch = "wasm32")]
+fn format_size(bytes: u64) -> String {
+    const MB: f64 = 1_000_000.0;
+    let mb = bytes as f64 / MB;
+    if mb >= 1000.0 {
+        format!("{:.1} GB", mb / 1000.0)
+    } else {
+        format!("{mb:.0} MB")
+    }
+}
+
+/// How many images are saved locally, with a button to download the rest for offline use.
+///
+/// The download runs in the background and carries on if the user leaves this page.
+#[cfg(target_arch = "wasm32")]
+#[component]
+fn OfflineImages() -> Element {
+    use crate::image_cache::{ImageCache, cancel_download, start_download};
+    use ptcgp_db_data::Image;
+
+    let cache = use_context::<ImageCache>();
+    // Both subscribe, so this re-renders as the scan finishes and as each download lands. The
+    // saved count below is read without subscribing, and kept current by those re-renders.
+    let ready = cache.ready();
+    let progress = cache.download_progress();
+
+    let total = Image::ALL.len();
+    let total_bytes: u64 = Image::ALL.iter().map(|i| u64::from(i.bytes())).sum();
+    let (saved, saved_bytes) = Image::ALL
+        .iter()
+        .filter(|i| cache.is_known(i.url()))
+        .fold((0usize, 0u64), |(n, b), i| {
+            (n + 1, b + u64::from(i.bytes()))
+        });
+
+    let status = if !ready {
+        "Checking saved images…".to_string()
+    } else if progress.running {
+        format!(
+            "Downloading {} of {} images ({} of {})",
+            progress.done,
+            progress.total,
+            format_size(progress.done_bytes),
+            format_size(progress.total_bytes),
+        )
+    } else if saved == total {
+        format!(
+            "All {total} images are saved ({}).",
+            format_size(total_bytes)
+        )
+    } else {
+        format!(
+            "{saved} of {total} images saved ({} of {}).",
+            format_size(saved_bytes),
+            format_size(total_bytes),
+        )
+    };
+    let percent = if progress.total_bytes == 0 {
+        0.0
+    } else {
+        progress.done_bytes as f64 * 100.0 / progress.total_bytes as f64
+    };
+    let problem = if progress.running {
+        None
+    } else if progress.gave_up {
+        Some(
+            "Downloading stopped after repeated failures. Your device may be out of storage, or offline.",
+        )
+    } else if progress.failed > 0 {
+        Some("Some images could not be downloaded. Try again to fetch the rest.")
+    } else {
+        None
+    };
+
+    rsx! {
+        div { class: "py-4 space-y-3",
+            div { class: "flex items-center justify-between gap-4",
+                div { class: "flex-1",
+                    p { class: "text-sm font-medium text-gray-900 dark:text-gray-100",
+                        "Download all images for offline use"
+                    }
+                    p { class: "text-sm text-gray-500 dark:text-gray-400 mt-0.5",
+                        "{status}"
+                    }
+                }
+                if progress.running {
+                    button {
+                        r#type: "button",
+                        class: "shrink-0 px-3 py-1.5 text-sm rounded-md border \
+                                border-gray-300 dark:border-gray-600 \
+                                text-gray-700 dark:text-gray-300 \
+                                hover:bg-gray-100 dark:hover:bg-gray-700",
+                        onclick: move |_| cancel_download(cache),
+                        "Stop"
+                    }
+                } else if ready && saved < total {
+                    button {
+                        r#type: "button",
+                        class: "shrink-0 px-3 py-1.5 text-sm rounded-md bg-blue-600 text-white hover:bg-blue-700",
+                        onclick: move |_| start_download(cache),
+                        "Download all"
+                    }
+                }
+            }
+            if progress.running {
+                div { class: "h-2 rounded-full bg-gray-200 dark:bg-gray-700 overflow-hidden",
+                    div {
+                        class: "h-full bg-blue-600 transition-[width]",
+                        style: "width: {percent:.1}%",
+                    }
+                }
+            }
+            if let Some(problem) = problem {
+                p { class: "text-xs text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-900/20 rounded p-2",
+                    "{problem}"
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Settings page
 // ---------------------------------------------------------------------------
 
@@ -123,6 +249,9 @@ pub fn SettingsPage() -> Element {
                         description: "Keep downloaded card and set images in browser storage so they load instantly on later visits. Images are kept until you turn this off, which deletes them.",
                         checked: cache_images,
                         on_change: move |v| set_image_caching(v, settings, store, image_cache),
+                    }
+                    if cache_images {
+                        OfflineImages {}
                     }
                     if evictable {
                         div { class: "py-3",
