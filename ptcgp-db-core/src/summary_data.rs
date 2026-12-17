@@ -483,7 +483,7 @@ mod tests {
     #[test]
     fn best_packs_exclude_special_packs() {
         assert!(
-            Pack::ALL.iter().any(|p| is_special(p)),
+            Pack::ALL.iter().any(is_special),
             "data should include a special pack (SP1) for this test to mean anything"
         );
         let store = empty_store();
