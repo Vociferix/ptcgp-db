@@ -510,20 +510,19 @@ pub fn App() -> Element {
     });
 
     // Populate the image cache index once the setting is on — after a fresh start, or the
-    // moment the user enables it. Also drops caches left by older image-set versions, and asks
-    // the browser to treat the storage as persistent so it is not reclaimed.
+    // moment the user enables it. The scan also deletes cached images no current image uses.
+    // Asks the browser to treat the storage as persistent so it is not reclaimed.
     use_effect(move || {
         let mut cache = image_cache;
         if !settings.read().cache_images() || cache.ready() || !cache.begin_scan() {
             return;
         }
         spawn(async move {
-            crate::image_cache::prune_stale().await;
             // A denial is not a failure: the cache still works, it is just evictable. The
             // Settings page says so rather than the setting silently claiming more than it has.
             let persistent = crate::image_cache::ensure_persistence().await;
             cache.set_persistent(persistent);
-            let known = crate::image_cache::cached_urls().await;
+            let known = crate::image_cache::scan().await;
             cache.set_known(known);
         });
     });
