@@ -15,6 +15,17 @@ use crate::profile_store::ProfileStore;
 use crate::save_data::{CardVersionId, FilterConfig};
 use crate::storage::Storage;
 
+/// Series code of the special-pack sets (e.g. SP1).
+const SPECIAL_SERIES: &str = "S";
+
+/// Whether `pack` is a special pack.
+///
+/// Special packs cannot be opened on demand: one is free each week, and more cost a separate
+/// currency. Suggesting one as the next pack to open would be advice the user cannot act on.
+fn is_special(pack: &Pack) -> bool {
+    pack.series().code().as_str() == SPECIAL_SERIES
+}
+
 // ---------------------------------------------------------------------------
 // Data types
 // ---------------------------------------------------------------------------
@@ -229,9 +240,10 @@ pub fn compute_summary<S: Storage + Clone>(
     let total_owned: usize = set_rows.iter().map(|r| r.owned).sum();
     let total_denom: usize = set_rows.iter().map(|r| r.total).sum();
 
+    // Only packs the user can choose to open: not promo packs, nor special packs.
     let all_pack_rates: Vec<(&'static Pack, Prob)> = Pack::ALL
         .iter()
-        .filter(|p| !p.set().is_promo())
+        .filter(|p| !p.set().is_promo() && !is_special(p))
         .filter_map(|p| {
             let rate = desired_pull_rate(p, |id| all_desired_ids.contains(&id));
             if rate == Prob::ZERO {
@@ -464,6 +476,25 @@ mod tests {
             assert!(
                 !pack.set().is_promo(),
                 "best_packs must not include promo packs"
+            );
+        }
+    }
+
+    #[test]
+    fn best_packs_exclude_special_packs() {
+        assert!(
+            Pack::ALL.iter().any(|p| is_special(p)),
+            "data should include a special pack (SP1) for this test to mean anything"
+        );
+        let store = empty_store();
+        let cfg = FilterConfig::default();
+        let settings = AppSettings::default();
+        let result = compute_summary(&store, &cfg, &settings, today());
+        assert!(!result.best_packs.is_empty());
+        for (pack, _) in &result.best_packs {
+            assert!(
+                !is_special(pack),
+                "best_packs must not include special packs"
             );
         }
     }
