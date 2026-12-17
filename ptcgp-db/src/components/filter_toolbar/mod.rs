@@ -88,16 +88,6 @@ pub fn FilterToolbar(config: Signal<FilterConfig>, mode: FilterMode) -> Element 
         "hidden @3xl:flex items-center gap-2",
         "flex flex-col gap-3 @3xl:hidden",
     );
-    let (k_row_cls, k_panel_cls) = match mode {
-        FilterMode::Summary => (
-            "hidden @3xl:flex items-center gap-2",
-            "flex flex-col gap-3 @3xl:hidden",
-        ),
-        // Trade: Kind doesn't fit alongside Goal+ExcessThreshold+Set+Pack+Source+Series (~760px).
-        // Catalog: the fixed 808px container can't fit Kind either (~870px needed), and
-        // using a threshold above 808px causes a jarring jump when the xl detail panel appears.
-        FilterMode::Trade | FilterMode::Catalog => ("hidden", "flex flex-col gap-3"),
-    };
 
     rsx! {
         // @container makes breakpoints respond to the available container width,
@@ -141,11 +131,6 @@ pub fn FilterToolbar(config: Signal<FilterConfig>, mode: FilterMode) -> Element 
                 // Source — same tier as Set/Pack, ordered after the set-hierarchy group
                 div { class: "{source_row_cls}",
                     SourceDropdown { config }
-                }
-
-                // Kind
-                div { class: "{k_row_cls}",
-                    KindFilter { config, labeled: false }
                 }
 
                 // Push the advanced button to the right end of the toolbar
@@ -196,11 +181,12 @@ pub fn FilterToolbar(config: Signal<FilterConfig>, mode: FilterMode) -> Element 
                     div { class: "{source_panel_cls}",
                         SourceDropdown { config }
                     }
-                    div { class: "{k_panel_cls}",
-                        KindFilter { config }
-                    }
 
                     // ── Advanced filters (always in panel) ───────────────────
+                    // Kind is here in every mode: no primary row has room for it. Summary
+                    // showed it on the row until the SP series' fifth Series button made the
+                    // row overflow its ~848px container.
+                    KindFilter { config }
                     RarityGroup { config }
                     ElementGroup { config }
                     StageFilter { config }
