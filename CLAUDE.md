@@ -17,6 +17,17 @@ session; rely on memory instead and only read files when about to edit them.
 tests. Do not restructure, rename, or otherwise modify its implementation without explicit
 discussion and user approval.
 
+The exception is its two git submodules, which are fully editable:
+
+- `ptcgp-db-data/ptcgp-data` — the scraper (`scraper/`, Rust) and the JSON data it writes (`data/`).
+  Run it from the submodule root (`cargo run --release --manifest-path scraper/Cargo.toml -- <cmd>`);
+  `validate` checks the data offline. `cards` and `pull-rates` skip files that already exist unless
+  given `--force`.
+- `ptcgp-db-data/ptcgp-images` — card and UI images, plus `scripts/fetch_raenonx_images.py`.
+
+Each submodule is its own repository with its own commits; changes there are not part of a
+`ptcgp-db` PR.
+
 ## Hard constraints
 
 These override any general defaults:

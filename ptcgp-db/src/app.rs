@@ -43,6 +43,9 @@ pub(crate) enum CompletedTransfer {
     Share {
         id: u64,
         cv_id: usize,
+        /// The version the source's copy was taken from: `cv_id` or one of its duplicate
+        /// printings (see `ProfileStore::take_copy`). `None` if the source had no copy to take.
+        source_taken_id: Option<usize>,
         source_name: String,
         dest_name: String,
     },
@@ -50,6 +53,10 @@ pub(crate) enum CompletedTransfer {
         id: u64,
         cv_b_id: usize,
         cv_a_id: usize,
+        /// The version the source's copy of card B was taken from; see `Share::source_taken_id`.
+        b_taken_id: Option<usize>,
+        /// The version the destination's copy of card A was taken from.
+        a_taken_id: Option<usize>,
         source_name: String,
         dest_name: String,
     },

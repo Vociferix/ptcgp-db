@@ -437,6 +437,39 @@ fn SortBtn(
 }
 
 // ---------------------------------------------------------------------------
+// Pack artwork
+// ---------------------------------------------------------------------------
+
+/// A pack's artwork, or its logo for a promo pack.
+///
+/// Promo pack artwork is hard to source and adds little, so promo packs always show their logo,
+/// which already includes a card-art motif.
+#[component]
+fn PackArt(
+    pack: &'static Pack,
+    /// Alt text for the artwork (the logo always uses the pack title).
+    alt: String,
+    /// Classes for the artwork image.
+    art_class: &'static str,
+    /// Classes for the logo shown in its place for a promo pack.
+    logo_class: &'static str,
+) -> Element {
+    if pack.set().is_promo() {
+        rsx! {
+            CachedImage {
+                src: "{pack.logo()}",
+                alt: "{pack.title()}",
+                class: "{logo_class}",
+            }
+        }
+    } else {
+        rsx! {
+            CachedImage { src: "{pack.image()}", alt, class: "{art_class}" }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Per-pack sub-row
 // ---------------------------------------------------------------------------
 
@@ -461,16 +494,20 @@ fn PackSubRow(
             class: "grid grid-cols-[1fr_auto_auto] gap-x-4 py-2 pl-8 pr-4 items-center cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-700/60",
             onclick: on_click,
             div { class: "flex items-center gap-3 min-w-0",
-                CachedImage {
-                    src: "{pack.image()}",
+                PackArt {
+                    pack,
                     alt: "",
-                    class: "h-24 w-auto object-contain shrink-0",
+                    art_class: "h-24 w-auto object-contain shrink-0",
+                    logo_class: "h-24 w-auto max-w-40 object-contain shrink-0",
                 }
-                div { class: "hidden sm:block min-w-0",
-                    CachedImage {
-                        src: "{pack.logo()}",
-                        alt: "{pack.title()}",
-                        class: "h-12 w-auto max-w-56 object-contain",
+                // A promo pack's logo already stands in for its artwork.
+                if !pack.set().is_promo() {
+                    div { class: "hidden sm:block min-w-0",
+                        CachedImage {
+                            src: "{pack.logo()}",
+                            alt: "{pack.title()}",
+                            class: "h-12 w-auto max-w-56 object-contain",
+                        }
                     }
                 }
             }
@@ -815,10 +852,11 @@ pub fn SummaryPage() -> Element {
                                         apply_catalog_filter(CatalogNav::Pack(pack.id()), config, catalog_filter);
                                         drop(nav.push(Route::CatalogPage {}));
                                     },
-                                    CachedImage {
-                                        src: "{pack.image()}",
+                                    PackArt {
+                                        pack,
                                         alt: "{pack.title()}",
-                                        class: "h-40 w-auto object-contain shrink-0",
+                                        art_class: "h-40 w-auto object-contain shrink-0",
+                                        logo_class: "w-40 h-auto object-contain shrink-0",
                                     }
                                     div { class: "flex flex-col gap-1",
                                         div { class: "flex items-center gap-2",

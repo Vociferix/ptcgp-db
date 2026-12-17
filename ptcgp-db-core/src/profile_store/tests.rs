@@ -346,6 +346,90 @@ fn aggregate_count_excludes_inactive_profiles() {
     assert_eq!(store.aggregate_count(CardVersionId(0)), 2);
 }
 
+// --- displayed_count ---
+
+#[test]
+fn displayed_count_adds_duplicate_printings_only_when_merging() {
+    let (cv, dup) = duplicated_pair();
+
+    let mut store = store_with_profiles(&["Main", "Alt"]);
+    store.activate_profile("Alt").unwrap();
+    store
+        .set_owned_count("Main", CardVersionId(cv.id()), 1)
+        .unwrap();
+    store
+        .set_owned_count("Alt", CardVersionId(cv.id()), 2)
+        .unwrap();
+    store
+        .set_owned_count("Main", CardVersionId(dup.id()), 4)
+        .unwrap();
+
+    assert_eq!(store.displayed_count(cv, false), 3);
+    assert_eq!(store.displayed_count(cv, true), 7);
+    // Symmetric: the duplicate's merged count includes the original's.
+    assert_eq!(store.displayed_count(dup, true), 7);
+}
+
+// --- take_copy / add_copy ---
+
+/// A card version with at least one duplicate printing, and one of those duplicates.
+fn duplicated_pair() -> (
+    &'static ptcgp_db_data::CardVersion,
+    &'static ptcgp_db_data::CardVersion,
+) {
+    let cv = ptcgp_db_data::CardVersion::ALL
+        .iter()
+        .find(|c| !c.duplicates().is_empty())
+        .expect("data has at least one duplicated printing");
+    (cv, cv.duplicates().iter().next().unwrap())
+}
+
+#[test]
+fn take_copy_prefers_the_version_itself() {
+    let (cv, dup) = duplicated_pair();
+    let mut store = store_with_profiles(&["Main"]);
+    store
+        .set_owned_count("Main", CardVersionId(cv.id()), 2)
+        .unwrap();
+    store
+        .set_owned_count("Main", CardVersionId(dup.id()), 1)
+        .unwrap();
+
+    let taken = store.take_copy("Main", cv).unwrap();
+    assert_eq!(taken, Some(CardVersionId(cv.id())));
+    assert_eq!(store.owned_count("Main", CardVersionId(cv.id())), 1);
+    assert_eq!(store.owned_count("Main", CardVersionId(dup.id())), 1);
+}
+
+#[test]
+fn take_copy_falls_back_to_a_duplicate_and_add_copy_undoes_it() {
+    let (cv, dup) = duplicated_pair();
+    let mut store = store_with_profiles(&["Main"]);
+    store
+        .set_owned_count("Main", CardVersionId(dup.id()), 1)
+        .unwrap();
+
+    let taken = store.take_copy("Main", cv).unwrap();
+    assert_eq!(taken, Some(CardVersionId(dup.id())));
+    assert_eq!(store.owned_count("Main", CardVersionId(dup.id())), 0);
+
+    store.add_copy("Main", taken.unwrap()).unwrap();
+    assert_eq!(store.owned_count("Main", CardVersionId(dup.id())), 1);
+    assert_eq!(store.owned_count("Main", CardVersionId(cv.id())), 0);
+}
+
+#[test]
+fn take_copy_with_nothing_owned_changes_nothing() {
+    let (cv, _) = duplicated_pair();
+    let mut store = store_with_profiles(&["Main"]);
+    assert_eq!(store.take_copy("Main", cv).unwrap(), None);
+    assert!(!store.needs_save());
+    assert!(matches!(
+        store.take_copy("Ghost", cv).unwrap_err(),
+        ProfileStoreError::NotFound(_)
+    ));
+}
+
 // --- replace_profile_counts ---
 
 #[test]

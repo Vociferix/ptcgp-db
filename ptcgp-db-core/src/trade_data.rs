@@ -91,14 +91,8 @@ pub fn raw_dest_count<S: Storage + Clone>(
             .iter()
             .map(|v| store.aggregate_count(CardVersionId(v.id())))
             .fold(0u32, u32::saturating_add)
-    } else if merge_dupes {
-        let mut total = store.aggregate_count(CardVersionId(cv.id()));
-        for dup in cv.duplicates() {
-            total = total.saturating_add(store.aggregate_count(CardVersionId(dup.id())));
-        }
-        total
     } else {
-        store.aggregate_count(CardVersionId(cv.id()))
+        store.displayed_count(cv, merge_dupes)
     }
 }
 

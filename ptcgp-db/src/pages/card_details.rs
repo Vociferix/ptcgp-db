@@ -263,13 +263,7 @@ pub(super) fn CardDetailBody(cv_id: usize, on_navigate: EventHandler<usize>) -> 
             .is_some_and(|s| s.active_profile_names().len() > 1);
         let s = s.as_ref();
         let agg = s.map_or(0, |s| s.aggregate_count(CardVersionId(cv_id)));
-        let merged = if merge {
-            cv.duplicates().iter().fold(agg, |acc, d| {
-                acc.saturating_add(s.map_or(0, |s| s.aggregate_count(CardVersionId(d.id()))))
-            })
-        } else {
-            agg
-        };
+        let merged = s.map_or(0, |s| s.displayed_count(cv, merge));
         let stored = if multi_active {
             agg
         } else {

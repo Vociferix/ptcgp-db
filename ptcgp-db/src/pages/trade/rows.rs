@@ -150,12 +150,11 @@ pub(super) fn ShareRow(
     let on_transfer = use_callback(move |e: Event<MouseData>| {
         e.stop_propagation();
         let mut s = store.write();
+        let mut source_taken_id = None;
         if let Some(st) = s.as_mut() {
-            let cv_key = CardVersionId(cv_id);
-            let src_c = st.owned_count(&source_name, cv_key);
-            let _ = st.set_owned_count(&source_name, cv_key, src_c.saturating_sub(1));
-            let dst_c = st.owned_count(&dest_for_xfer, cv_key);
-            let _ = st.set_owned_count(&dest_for_xfer, cv_key, dst_c + 1);
+            let cv = &CardVersion::ALL[cv_id];
+            source_taken_id = st.take_copy(&source_name, cv).ok().flatten().map(|id| id.0);
+            let _ = st.add_copy(&dest_for_xfer, CardVersionId(cv_id));
         }
         drop(s);
         schedule_save();
@@ -168,6 +167,7 @@ pub(super) fn ShareRow(
         history.write().push(CompletedTransfer::Share {
             id,
             cv_id,
+            source_taken_id,
             source_name: source_name.clone(),
             dest_name: dest_for_xfer.clone(),
         });
@@ -301,17 +301,21 @@ pub(super) fn TradeRow(
     let on_transfer = move |e: Event<MouseData>| {
         e.stop_propagation();
         let mut s = store.write();
+        let (mut b_taken_id, mut a_taken_id) = (None, None);
         if let Some(st) = s.as_mut() {
-            let cv_b_key = CardVersionId(cv_b_id);
-            let cv_a_key = CardVersionId(cv_a_id);
-            let b_src = st.owned_count(&source, cv_b_key);
-            let _ = st.set_owned_count(&source, cv_b_key, b_src.saturating_sub(1));
-            let b_dst = st.owned_count(&dest_for_xfer, cv_b_key);
-            let _ = st.set_owned_count(&dest_for_xfer, cv_b_key, b_dst + 1);
-            let a_dst = st.owned_count(&dest_for_xfer, cv_a_key);
-            let _ = st.set_owned_count(&dest_for_xfer, cv_a_key, a_dst.saturating_sub(1));
-            let a_src = st.owned_count(&source, cv_a_key);
-            let _ = st.set_owned_count(&source, cv_a_key, a_src + 1);
+            // Source gives card B to dest; dest gives card A to source.
+            b_taken_id = st
+                .take_copy(&source, &CardVersion::ALL[cv_b_id])
+                .ok()
+                .flatten()
+                .map(|id| id.0);
+            let _ = st.add_copy(&dest_for_xfer, CardVersionId(cv_b_id));
+            a_taken_id = st
+                .take_copy(&dest_for_xfer, &CardVersion::ALL[cv_a_id])
+                .ok()
+                .flatten()
+                .map(|id| id.0);
+            let _ = st.add_copy(&source, CardVersionId(cv_a_id));
         }
         drop(s);
         schedule_save();
@@ -325,6 +329,8 @@ pub(super) fn TradeRow(
             id,
             cv_b_id,
             cv_a_id,
+            b_taken_id,
+            a_taken_id,
             source_name: source.clone(),
             dest_name: dest_for_xfer.clone(),
         });
@@ -514,9 +520,7 @@ pub(super) fn PurchaseRow(
         e.stop_propagation();
         let mut s = store.write();
         if let Some(st) = s.as_mut() {
-            let cv_key = CardVersionId(cv_id);
-            let owned = st.owned_count(&dest_for_buy, cv_key);
-            let _ = st.set_owned_count(&dest_for_buy, cv_key, owned + 1);
+            let _ = st.add_copy(&dest_for_buy, CardVersionId(cv_id));
         }
         drop(s);
         schedule_save();

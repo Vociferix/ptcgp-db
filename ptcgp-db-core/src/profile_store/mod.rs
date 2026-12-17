@@ -13,6 +13,8 @@
 
 use std::collections::HashMap;
 
+use ptcgp_db_data::CardVersion;
+
 use crate::{
     MigrationError, migrate_profiles,
     save_data::{CardVersionId, PROFILES_FORMAT_VERSION, ProfileData, ProfilesSaveData},
@@ -203,6 +205,22 @@ impl<S: Storage + Clone> ProfileStore<S> {
             .sum()
     }
 
+    /// The owned count the app displays for `cv`: its [`Self::aggregate_count`], plus that of
+    /// each of its duplicate printings when `merge_dupes` (the "Merge duplicate printings"
+    /// setting) is on.
+    ///
+    /// Anything that filters or sorts by owned count must use this, so it agrees with the
+    /// number on screen.
+    pub fn displayed_count(&self, cv: &CardVersion, merge_dupes: bool) -> u32 {
+        let own = self.aggregate_count(CardVersionId(cv.id()));
+        if !merge_dupes {
+            return own;
+        }
+        cv.duplicates().iter().fold(own, |acc, dup| {
+            acc.saturating_add(self.aggregate_count(CardVersionId(dup.id())))
+        })
+    }
+
     // ------------------------------------------------------------------
     // Mutations — owned counts
     // ------------------------------------------------------------------
@@ -236,6 +254,50 @@ impl<S: Storage + Clone> ProfileStore<S> {
         }
         self.dirty = true;
         Ok(())
+    }
+
+    /// Adds one copy of a card version to a profile.
+    pub fn add_copy(
+        &mut self,
+        profile_name: &str,
+        card_id: CardVersionId,
+    ) -> Result<(), ProfileStoreError<S::Error>> {
+        let count = self.owned_count(profile_name, card_id);
+        self.set_owned_count(profile_name, card_id, count.saturating_add(1))
+    }
+
+    /// Removes one copy of `cv` from a profile, as when giving it away, and returns the version
+    /// the copy came from.
+    ///
+    /// Counts with merged duplicates treat a card's duplicate printings as one card, so a
+    /// profile can be offered as a source of `cv` while owning only a duplicate of it. The copy
+    /// is taken from `cv` when the profile has one, and otherwise from any duplicate it has.
+    /// Returns `Ok(None)`, changing nothing, when it owns neither.
+    ///
+    /// To undo, pass the returned version to [`Self::add_copy`].
+    pub fn take_copy(
+        &mut self,
+        profile_name: &str,
+        cv: &CardVersion,
+    ) -> Result<Option<CardVersionId>, ProfileStoreError<S::Error>> {
+        let found = std::iter::once(cv.id())
+            .chain(cv.duplicates().iter().map(|dup| dup.id()))
+            .map(|id| {
+                (
+                    CardVersionId(id),
+                    self.owned_count(profile_name, CardVersionId(id)),
+                )
+            })
+            .find(|&(_, count)| count > 0);
+        let Some((id, count)) = found else {
+            // Still report an unknown profile rather than silently doing nothing.
+            if !self.data.profiles.iter().any(|p| p.name == profile_name) {
+                return Err(ProfileStoreError::NotFound(profile_name.to_string()));
+            }
+            return Ok(None);
+        };
+        self.set_owned_count(profile_name, id, count - 1)?;
+        Ok(Some(id))
     }
 
     /// Replaces all owned counts for an existing profile with `counts`.

@@ -279,6 +279,8 @@ pub fn CatalogPage() -> Element {
         let cfg = config.read();
         let sett = settings.read();
         let sc = sort_cfg.read();
+        // Filter and sort on the count each row displays, merged duplicates included.
+        let merge = sett.merge_duplicate_printings();
 
         let matched_name_ids: Option<Vec<usize>> = cfg
             .name_query
@@ -289,9 +291,7 @@ pub fn CatalogPage() -> Element {
         let mut ids: Vec<usize> = CardVersion::ALL
             .iter()
             .filter(|cv| {
-                let owned_count = cfg
-                    .owned_count
-                    .map(|_| s.aggregate_count(CardVersionId(cv.id())));
+                let owned_count = cfg.owned_count.map(|_| s.displayed_count(cv, merge));
                 filter_card(
                     cv,
                     &cfg,
@@ -321,8 +321,8 @@ pub fn CatalogPage() -> Element {
             }
             SortColumn::OwnedCount => {
                 sort_with_dir(&mut ids, sc.dir, |a, b| {
-                    s.aggregate_count(CardVersionId(a))
-                        .cmp(&s.aggregate_count(CardVersionId(b)))
+                    s.displayed_count(&CardVersion::ALL[a], merge)
+                        .cmp(&s.displayed_count(&CardVersion::ALL[b], merge))
                 });
             }
             SortColumn::Rarity => {
@@ -551,13 +551,7 @@ fn CatalogRow(cv_id: usize, selected: Signal<Option<usize>>, multi_active: bool)
         let s = store.read();
         let s = s.as_ref();
         let agg = s.map_or(0, |s| s.aggregate_count(CardVersionId(cv_id)));
-        let merged = if merge {
-            cv.duplicates().iter().fold(agg, |acc, d| {
-                acc.saturating_add(s.map_or(0, |s| s.aggregate_count(CardVersionId(d.id()))))
-            })
-        } else {
-            agg
-        };
+        let merged = s.map_or(0, |s| s.displayed_count(cv, merge));
         let stored = if multi_active {
             agg
         } else {

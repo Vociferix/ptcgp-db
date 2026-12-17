@@ -7,6 +7,7 @@
 use dioxus::prelude::*;
 use ptcgp_db_core::ProfileStore;
 use ptcgp_db_core::save_data::CardVersionId;
+use ptcgp_db_data::CardVersion;
 
 use crate::app::{AppStorage, CompletedTransfer, schedule_save};
 use crate::components::icons::{Check, ChevronDown, ChevronUp, XMark};
@@ -76,18 +77,19 @@ pub(super) fn CompletedShareSection(
     let expanded = use_signal(|| true);
 
     let h = history.read();
-    let shares: Vec<(u64, usize, String)> = h
+    let shares: Vec<(u64, usize, Option<usize>, String)> = h
         .iter()
         .rev()
         .filter_map(|t| {
             if let CompletedTransfer::Share {
                 id,
                 cv_id,
+                source_taken_id,
                 source_name,
                 ..
             } = t
             {
-                Some((*id, *cv_id, source_name.clone()))
+                Some((*id, *cv_id, *source_taken_id, source_name.clone()))
             } else {
                 None
             }
@@ -105,11 +107,12 @@ pub(super) fn CompletedShareSection(
         div { class: "{CARD_CLS} overflow-hidden mb-3",
             {section_header(count, expanded)}
             if *expanded.read() {
-                for (id, cv_id, source_name) in shares {
+                for (id, cv_id, source_taken_id, source_name) in shares {
                     CompletedShareRow {
                         key: "{id}",
                         transfer_id: id,
                         cv_id,
+                        source_taken_id,
                         source_name,
                         dest_name: dest_name.clone(),
                         history,
@@ -125,6 +128,7 @@ pub(super) fn CompletedShareSection(
 fn CompletedShareRow(
     transfer_id: u64,
     cv_id: usize,
+    source_taken_id: Option<usize>,
     source_name: String,
     dest_name: String,
     mut history: Signal<Vec<CompletedTransfer>>,
@@ -137,11 +141,11 @@ fn CompletedShareRow(
         e.stop_propagation();
         let mut s = store.write();
         if let Some(st) = s.as_mut() {
-            let cv_key = CardVersionId(cv_id);
-            let src_c = st.owned_count(&source_for_undo, cv_key);
-            let _ = st.set_owned_count(&source_for_undo, cv_key, src_c + 1);
-            let dst_c = st.owned_count(&dest_for_undo, cv_key);
-            let _ = st.set_owned_count(&dest_for_undo, cv_key, dst_c.saturating_sub(1));
+            // Return the copy to the version it was taken from, which may be a duplicate.
+            if let Some(taken) = source_taken_id {
+                let _ = st.add_copy(&source_for_undo, CardVersionId(taken));
+            }
+            let _ = st.take_copy(&dest_for_undo, &CardVersion::ALL[cv_id]);
         }
         drop(s);
         schedule_save();
@@ -225,6 +229,10 @@ fn CompletedShareRow(
 // Completed trade section
 // ---------------------------------------------------------------------------
 
+/// One completed trade as listed: id, card B, card A, the versions B and A were taken from (see
+/// `CompletedTransfer::Trade`), and the source profile.
+type TradeEntry = (u64, usize, usize, Option<usize>, Option<usize>, String);
+
 /// Collapsible section listing completed trade transfers for the current session.
 ///
 /// Renders nothing when no trade transfers exist in `history`.
@@ -236,7 +244,7 @@ pub(super) fn CompletedTradeSection(
     let expanded = use_signal(|| true);
 
     let h = history.read();
-    let trades: Vec<(u64, usize, usize, String)> = h
+    let trades: Vec<TradeEntry> = h
         .iter()
         .rev()
         .filter_map(|t| {
@@ -244,11 +252,20 @@ pub(super) fn CompletedTradeSection(
                 id,
                 cv_b_id,
                 cv_a_id,
+                b_taken_id,
+                a_taken_id,
                 source_name,
                 ..
             } = t
             {
-                Some((*id, *cv_b_id, *cv_a_id, source_name.clone()))
+                Some((
+                    *id,
+                    *cv_b_id,
+                    *cv_a_id,
+                    *b_taken_id,
+                    *a_taken_id,
+                    source_name.clone(),
+                ))
             } else {
                 None
             }
@@ -266,12 +283,14 @@ pub(super) fn CompletedTradeSection(
         div { class: "{CARD_CLS} overflow-hidden mb-3",
             {section_header(count, expanded)}
             if *expanded.read() {
-                for (id, cv_b_id, cv_a_id, source_name) in trades {
+                for (id, cv_b_id, cv_a_id, b_taken_id, a_taken_id, source_name) in trades {
                     CompletedTradeRow {
                         key: "{id}",
                         transfer_id: id,
                         cv_b_id,
                         cv_a_id,
+                        b_taken_id,
+                        a_taken_id,
                         source_name,
                         dest_name: dest_name.clone(),
                         history,
@@ -288,6 +307,8 @@ fn CompletedTradeRow(
     transfer_id: u64,
     cv_b_id: usize,
     cv_a_id: usize,
+    b_taken_id: Option<usize>,
+    a_taken_id: Option<usize>,
     source_name: String,
     dest_name: String,
     mut history: Signal<Vec<CompletedTransfer>>,
@@ -300,18 +321,17 @@ fn CompletedTradeRow(
         e.stop_propagation();
         let mut s = store.write();
         if let Some(st) = s.as_mut() {
-            let cv_b_key = CardVersionId(cv_b_id);
-            let cv_a_key = CardVersionId(cv_a_id);
-            // Reverse: source takes back card_b, dest returns card_b
-            let b_src = st.owned_count(&source_for_undo, cv_b_key);
-            let _ = st.set_owned_count(&source_for_undo, cv_b_key, b_src + 1);
-            let b_dst = st.owned_count(&dest_for_undo, cv_b_key);
-            let _ = st.set_owned_count(&dest_for_undo, cv_b_key, b_dst.saturating_sub(1));
-            // Reverse: dest takes back card_a, source returns card_a
-            let a_dst = st.owned_count(&dest_for_undo, cv_a_key);
-            let _ = st.set_owned_count(&dest_for_undo, cv_a_key, a_dst + 1);
-            let a_src = st.owned_count(&source_for_undo, cv_a_key);
-            let _ = st.set_owned_count(&source_for_undo, cv_a_key, a_src.saturating_sub(1));
+            // Each copy goes back to the version it was taken from, which may be a duplicate.
+            // Reverse: dest returns card_b, source takes it back.
+            let _ = st.take_copy(&dest_for_undo, &CardVersion::ALL[cv_b_id]);
+            if let Some(taken) = b_taken_id {
+                let _ = st.add_copy(&source_for_undo, CardVersionId(taken));
+            }
+            // Reverse: source returns card_a, dest takes it back.
+            let _ = st.take_copy(&source_for_undo, &CardVersion::ALL[cv_a_id]);
+            if let Some(taken) = a_taken_id {
+                let _ = st.add_copy(&dest_for_undo, CardVersionId(taken));
+            }
         }
         drop(s);
         schedule_save();
@@ -442,9 +462,7 @@ fn CompletedPurchaseRow(
         e.stop_propagation();
         let mut s = store.write();
         if let Some(st) = s.as_mut() {
-            let cv_key = CardVersionId(cv_id);
-            let owned = st.owned_count(&dest_for_undo, cv_key);
-            let _ = st.set_owned_count(&dest_for_undo, cv_key, owned.saturating_sub(1));
+            let _ = st.take_copy(&dest_for_undo, &CardVersion::ALL[cv_id]);
         }
         drop(s);
         schedule_save();
