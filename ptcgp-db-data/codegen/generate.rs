@@ -1,28 +1,22 @@
+use crate::images::ImageRepo;
 use crate::models::{CardKind, Dataset, PokemonCard, TrainerCard};
-
-const JSDELIVR_BASE: &str = "https://cdn.jsdelivr.net/gh/Vociferix/ptcgp-images@latest";
-
-fn image_url(path: &str) -> String {
-    let rel = path.strip_prefix("ptcgp-images/").unwrap_or(path);
-    format!("{JSDELIVR_BASE}/{rel}")
-}
 
 use chrono::{Datelike, NaiveDate};
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
 
-pub fn generate(data: Dataset) -> TokenStream {
+pub fn generate(data: Dataset, images: &ImageRepo) -> TokenStream {
     let strings = gen_strings(&data);
-    let rarity_groups = gen_rarity_groups(&data);
-    let rarity_classes = gen_rarity_classes(&data);
+    let rarity_groups = gen_rarity_groups(&data, images);
+    let rarity_classes = gen_rarity_classes(&data, images);
     let rarities = gen_rarities(&data);
     let series = gen_series(&data);
-    let sets = gen_sets(&data);
-    let packs = gen_packs(&data);
+    let sets = gen_sets(&data, images);
+    let packs = gen_packs(&data, images);
     let cards = gen_cards(&data);
-    let card_versions = gen_card_versions(&data);
-    let card_sources = gen_card_sources(&data);
-    let elements = gen_elements(&data);
+    let card_versions = gen_card_versions(&data, images);
+    let card_sources = gen_card_sources(&data, images);
+    let elements = gen_elements(&data, images);
     let abilities = gen_abilities(&data);
     let attacks = gen_attacks(&data);
     let base_pokemon = gen_base_pokemon(&data);
@@ -31,12 +25,16 @@ pub fn generate(data: Dataset) -> TokenStream {
     let pack_variants = gen_pack_variants(&data);
     let pack_slots = gen_pack_slots(&data);
 
-    let card_back = image_url("ptcgp-images/cards/back.png");
-    let no_cost_energy = image_url("ptcgp-images/elements/icons/no_cost.png");
+    let card_back = images.url("ptcgp-images/cards/back.png");
+    let no_cost_energy = images.url("ptcgp-images/elements/icons/no_cost.png");
+    // Last, so it lists every URL the calls above handed out.
+    let all_images = gen_images(images);
 
     quote! {
         pub const CARD_BACK: &str = #card_back;
         pub const NO_COST_ENERGY: &str = #no_cost_energy;
+
+        #all_images
 
         #strings
         #rarity_groups
@@ -124,12 +122,12 @@ fn gen_string_table(name: &str, table: &[String]) -> TokenStream {
     }
 }
 
-fn gen_rarity_groups(data: &Dataset) -> TokenStream {
+fn gen_rarity_groups(data: &Dataset, images: &ImageRepo) -> TokenStream {
     let groups = data.rarity_groups.iter().map(|group| {
         let id = group.id;
         let name_id = group.name_id;
-        let icon_url = image_url(&group.icon_path);
-        let symbol_url = image_url(&group.symbol_path);
+        let icon_url = images.url(&group.icon_path);
+        let symbol_url = images.url(&group.symbol_path);
 
         quote! {
             RarityGroup {
@@ -146,13 +144,13 @@ fn gen_rarity_groups(data: &Dataset) -> TokenStream {
     }
 }
 
-fn gen_rarity_classes(data: &Dataset) -> TokenStream {
+fn gen_rarity_classes(data: &Dataset, images: &ImageRepo) -> TokenStream {
     let classes = data.rarity_classes.iter().map(|class| {
         let id = class.id;
         let group_id = class.group_id;
         let count = class.count;
-        let icon_url = image_url(&class.icon_path);
-        let symbol_url = image_url(&class.symbol_path);
+        let icon_url = images.url(&class.icon_path);
+        let symbol_url = images.url(&class.symbol_path);
 
         quote! {
             RarityClass {
@@ -225,7 +223,7 @@ fn gen_series(data: &Dataset) -> TokenStream {
     }
 }
 
-fn gen_sets(data: &Dataset) -> TokenStream {
+fn gen_sets(data: &Dataset, images: &ImageRepo) -> TokenStream {
     let sets = data.sets.iter().map(|set| {
         let id = set.id;
         let series_id = set.series_id;
@@ -238,8 +236,8 @@ fn gen_sets(data: &Dataset) -> TokenStream {
         let packs_end = set.pack_ids.end;
         let cards_start = set.card_version_ids.start;
         let cards_end = set.card_version_ids.end;
-        let logo_url = image_url(&set.logo_path);
-        let icon_url = image_url(&set.icon_path);
+        let logo_url = images.url(&set.logo_path);
+        let icon_url = images.url(&set.icon_path);
 
         quote! {
             Set {
@@ -263,7 +261,7 @@ fn gen_sets(data: &Dataset) -> TokenStream {
     }
 }
 
-fn gen_packs(data: &Dataset) -> TokenStream {
+fn gen_packs(data: &Dataset, images: &ImageRepo) -> TokenStream {
     let packs = data.packs.iter().map(|pack| {
         let id = pack.id;
         let series_id = pack.series_id;
@@ -272,8 +270,9 @@ fn gen_packs(data: &Dataset) -> TokenStream {
         let card_ids = pack.card_version_ids.as_slice();
         let variants_start = pack.variant_ids.start;
         let variants_end = pack.variant_ids.end;
-        let img_url = image_url(&pack.image_path);
-        let logo_url = image_url(&pack.logo_path);
+        let img_url = images.url(&pack.image_path);
+        let logo_url = images.url(&pack.logo_path);
+        let is_special = pack.is_special;
 
         quote! {
             Pack {
@@ -285,6 +284,7 @@ fn gen_packs(data: &Dataset) -> TokenStream {
                 variant_ids: #variants_start..#variants_end,
                 image: #img_url,
                 logo: #logo_url,
+                is_special: #is_special,
             }
         }
     });
@@ -383,7 +383,7 @@ fn gen_trainer_card(tr: &TrainerCard) -> TokenStream {
     }
 }
 
-fn gen_card_versions(data: &Dataset) -> TokenStream {
+fn gen_card_versions(data: &Dataset, images: &ImageRepo) -> TokenStream {
     let cards = data.card_versions.iter().map(|card| {
         let id = card.id;
         let series_id = card.series_id;
@@ -399,7 +399,7 @@ fn gen_card_versions(data: &Dataset) -> TokenStream {
         let is_original = card.is_original;
         let is_tradable = card.is_tradable;
         let duplicate_ids = card.duplicate_ids.as_slice();
-        let img_url = image_url(&card.image_path);
+        let img_url = images.url(&card.image_path);
 
         quote! {
             CardVersion {
@@ -426,12 +426,12 @@ fn gen_card_versions(data: &Dataset) -> TokenStream {
     }
 }
 
-fn gen_card_sources(data: &Dataset) -> TokenStream {
+fn gen_card_sources(data: &Dataset, images: &ImageRepo) -> TokenStream {
     let sources = data.card_sources.iter().map(|source| {
         let id = source.id;
         let name_id = source.name_id;
         let description_id = source.description_id;
-        let icon_url = image_url(&source.icon_path);
+        let icon_url = images.url(&source.icon_path);
 
         quote! {
             CardSource {
@@ -448,7 +448,7 @@ fn gen_card_sources(data: &Dataset) -> TokenStream {
     }
 }
 
-fn gen_elements(data: &Dataset) -> TokenStream {
+fn gen_elements(data: &Dataset, images: &ImageRepo) -> TokenStream {
     let elements = data.elements.iter().map(|elem| {
         let id = elem.id;
         let code = if let Some(code) = elem.code {
@@ -457,8 +457,8 @@ fn gen_elements(data: &Dataset) -> TokenStream {
             quote! { None }
         };
         let name_id = elem.name_id;
-        let icon_url = image_url(&elem.icon_path);
-        let symbol_url = image_url(&elem.symbol_path);
+        let icon_url = images.url(&elem.icon_path);
+        let symbol_url = images.url(&elem.symbol_path);
 
         quote! {
             Element {
@@ -680,5 +680,16 @@ fn gen_date_opt(date: Option<NaiveDate>) -> TokenStream {
         gen_date(date)
     } else {
         quote! { None }
+    }
+}
+
+fn gen_images(images: &ImageRepo) -> TokenStream {
+    let entries = images.used().into_iter().map(|(url, bytes)| {
+        quote! {
+            Image { url: #url, bytes: #bytes }
+        }
+    });
+    quote! {
+        pub const IMAGES: &[Image] = &[#(#entries,)*];
     }
 }

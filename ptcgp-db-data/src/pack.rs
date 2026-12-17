@@ -22,6 +22,7 @@ pub struct Pack {
     pub(crate) variant_ids: Range<usize>,
     pub(crate) image: &'static str,
     pub(crate) logo: &'static str,
+    pub(crate) is_special: bool,
 }
 
 impl Pack {
@@ -120,6 +121,14 @@ impl Pack {
     /// Pack logo URL, suitable for space-constrained contexts.
     pub const fn logo(&self) -> &'static str {
         self.logo
+    }
+
+    /// Whether this is a special pack (series `SP`, e.g. SP1).
+    ///
+    /// Special packs cannot be opened on demand: one is free each week, and more cost a separate
+    /// currency.
+    pub const fn is_special(&self) -> bool {
+        self.is_special
     }
 }
 
