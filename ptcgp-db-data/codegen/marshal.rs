@@ -342,6 +342,9 @@ fn sets(state: &mut State) -> Result<()> {
     Ok(())
 }
 
+/// Series code of the special-pack sets (e.g. SP1), whose packs cannot be opened on demand.
+const SPECIAL_SERIES: &str = "SP";
+
 fn packs(state: &mut State) -> Result<()> {
     let mut packs: Vec<models::Pack> = Vec::new();
     for set in &state.raw_data.sets {
@@ -368,6 +371,7 @@ fn packs(state: &mut State) -> Result<()> {
                 variant_ids: 0..0,
                 image_path,
                 logo_path,
+                is_special: set.series == SPECIAL_SERIES,
             });
         }
     }

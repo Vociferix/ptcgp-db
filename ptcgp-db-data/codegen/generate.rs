@@ -274,6 +274,7 @@ fn gen_packs(data: &Dataset) -> TokenStream {
         let variants_end = pack.variant_ids.end;
         let img_url = image_url(&pack.image_path);
         let logo_url = image_url(&pack.logo_path);
+        let is_special = pack.is_special;
 
         quote! {
             Pack {
@@ -285,6 +286,7 @@ fn gen_packs(data: &Dataset) -> TokenStream {
                 variant_ids: #variants_start..#variants_end,
                 image: #img_url,
                 logo: #logo_url,
+                is_special: #is_special,
             }
         }
     });

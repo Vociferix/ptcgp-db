@@ -110,6 +110,7 @@ pub struct Pack {
     pub variant_ids: Range<usize>,
     pub image_path: String,
     pub logo_path: String,
+    pub is_special: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
